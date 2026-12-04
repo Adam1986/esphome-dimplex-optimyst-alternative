@@ -1,21 +1,19 @@
-"""Dimplex Opti-Myst external component for ESPHome.
-
-Turns the ESP32 into a virtual 6-button remote for the Dimplex Opti-Myst
-Inset Fire (Penngrove/PNN20 & models with the same remote control).
-"""
+"""Dimplex Opti-Myst external component for ESPHome."""
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.components import esp32_ble
+from esphome.components.esp32 import request_bluetooth
+from esphome.const import CONF_ID, CONF_TX_POWER
+from esphome.core import TimePeriod
 
 CODEOWNERS = ["@victorgolfecho"]
 DEPENDENCIES = ["esp32_ble"]
-MULTI_CONF = True
+# One controller owns the legacy advertising set; retain list-style YAML.
+MULTI_CONF = 1
 
 dimplex_optimyst_ns = cg.esphome_ns.namespace("dimplex_optimyst")
 DimplexOptimyst = dimplex_optimyst_ns.class_("DimplexOptimyst", cg.Component)
 
-# Command bytes captured from a physical 6-button remote. Same on-air format
-# for all six: 4F 70 74 69 6D 79 73 74 <cmd> 05 (ASCII "Optimyst" prefix).
 DIMPLEX_COMMANDS = {
     "POWER": 0x29,
     "FAN_SPEED": 0x28,
@@ -25,13 +23,45 @@ DIMPLEX_COMMANDS = {
     "MIST_DOWN": 0x44,
 }
 
-CONFIG_SCHEMA = cv.Schema(
-    {
-        cv.GenerateID(): cv.declare_id(DimplexOptimyst),
-    }
-).extend(cv.COMPONENT_SCHEMA)
+CONF_MIN_INTERVAL = "min_interval"
+CONF_MAX_INTERVAL = "max_interval"
 
+def validate_intervals(config):
+    if config[CONF_MIN_INTERVAL] > config[CONF_MAX_INTERVAL]:
+        raise cv.Invalid("min_interval must be <= max_interval")
+    return config
+
+INTERVAL_SCHEMA = cv.All(
+    cv.positive_time_period_milliseconds,
+    cv.Range(min=TimePeriod(milliseconds=20), max=TimePeriod(milliseconds=10240)),
+)
+
+CONFIG_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.declare_id(DimplexOptimyst),
+            cv.GenerateID(esp32_ble.CONF_BLE_ID): cv.use_id(esp32_ble.ESP32BLE),
+            cv.Optional(CONF_MIN_INTERVAL, default="20ms"): INTERVAL_SCHEMA,
+            cv.Optional(CONF_MAX_INTERVAL, default="40ms"): INTERVAL_SCHEMA,
+            cv.Optional(CONF_TX_POWER): cv.All(
+                cv.decibel,
+                cv.enum(esp32_ble.TX_POWER_LEVELS, int=True),
+            ),
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
+    validate_intervals,
+)
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
+    parent = await cg.get_variable(config[esp32_ble.CONF_BLE_ID])
+    # Use ESPHome's dispatch, not esp_ble_gap_register_callback(), which would
+    # replace the callback used by the BLE tracker/proxy.
+    esp32_ble.register_gap_event_handler(parent, var)
+    esp32_ble.register_ble_status_event_handler(parent, var)
     await cg.register_component(var, config)
+    cg.add(var.set_min_interval(config[CONF_MIN_INTERVAL]))
+    cg.add(var.set_max_interval(config[CONF_MAX_INTERVAL]))
+    if CONF_TX_POWER in config:
+        cg.add(var.set_tx_power(config[CONF_TX_POWER]))
+    request_bluetooth()
