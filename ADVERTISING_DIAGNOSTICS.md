@@ -28,7 +28,8 @@ dimplex_optimyst:
 
 Keep the existing early Bluetooth-only MAC override in the device YAML.
 TX power is requested before each command; the controller's reported index
-is not a measurement of radiated RF power. Hardware-specific power limits
+is not a measurement of radiated RF power. Values above 9 dBm require a native controller supporting the corresponding
+ESP-IDF enum (such as ESP32-C3). Hardware-specific power limits
 and applicable regulatory limits still apply.
 
 ## What the logs mean

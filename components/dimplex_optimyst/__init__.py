@@ -26,6 +26,17 @@ DIMPLEX_COMMANDS = {
 CONF_MIN_INTERVAL = "min_interval"
 CONF_MAX_INTERVAL = "max_interval"
 
+# ESPHome's built-in beacon map stops at +9 dBm. Native C3/S3 controllers
+# expose higher levels in esp_bt.h; only emit these enum values if selected.
+esp_power_level_t = cg.global_ns.enum("esp_power_level_t")
+TX_POWER_LEVELS = {
+    **esp32_ble.TX_POWER_LEVELS,
+    12: esp_power_level_t.ESP_PWR_LVL_P12,
+    15: esp_power_level_t.ESP_PWR_LVL_P15,
+    18: esp_power_level_t.ESP_PWR_LVL_P18,
+    20: esp_power_level_t.ESP_PWR_LVL_P20,
+}
+
 def validate_intervals(config):
     if config[CONF_MIN_INTERVAL] > config[CONF_MAX_INTERVAL]:
         raise cv.Invalid("min_interval must be <= max_interval")
@@ -45,7 +56,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_MAX_INTERVAL, default="40ms"): INTERVAL_SCHEMA,
             cv.Optional(CONF_TX_POWER): cv.All(
                 cv.decibel,
-                cv.enum(esp32_ble.TX_POWER_LEVELS, int=True),
+                cv.enum(TX_POWER_LEVELS, int=True),
             ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
